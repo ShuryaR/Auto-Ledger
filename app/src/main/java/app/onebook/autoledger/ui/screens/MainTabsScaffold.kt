@@ -74,7 +74,7 @@ fun MainTabsScaffold(
     onSelectReportSection: (ReportSection) -> Unit = {},
     onSignInAgain: () -> Unit,
     onOpenTxn: (String) -> Unit,
-    onOpenGroup: (String) -> Unit,
+    onOpenGroup: (String, Int?) -> Unit,
     onEditAccounts: () -> Unit,
     onRunSetupAgain: () -> Unit,
     onOpenRules: () -> Unit,

@@ -119,6 +119,7 @@ data class CombinedFilters(
     val accountLast4: String? = null,
     val status: ActivityStatus? = null,
     val kind: InboxKind? = null,
+    val sinceDays: Int? = null,
     val sort: ActivitySort = ActivitySort.NEWEST,
 ) {
     fun activeCount(mode: FilterMode): Int =
@@ -126,6 +127,7 @@ data class CombinedFilters(
             (if (accountLast4 != null) 1 else 0) +
             (if (mode == FilterMode.ACTIVITY && status != null) 1 else 0) +
             (if (mode == FilterMode.INBOX && kind != null) 1 else 0) +
+            (if (mode == FilterMode.INBOX && sinceDays != null) 1 else 0) +
             (if (mode == FilterMode.ACTIVITY && sort != ActivitySort.NEWEST) 1 else 0)
 }
 
@@ -1014,6 +1016,8 @@ fun LedgerTxnRow(
     row: InboxRow,
     chip: ChipView,
     onClick: () -> Unit,
+    onChipClick: (() -> Unit)? = null,
+    chipBusy: Boolean = false,
 ) {
     val c = LedgerTheme.colors
     val shape = RoundedCornerShape(16.dp)
@@ -1071,7 +1075,18 @@ fun LedgerTxnRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
-                LedgerBadgeChip(text = chip.text, tone = chip.tone)
+                if (chip.quick != null && onChipClick != null) {
+                    LedgerBadgeChip(
+                        text = if (chipBusy) "Creating draft..." else chip.text,
+                        tone = chip.tone,
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !chipBusy, onClick = onChipClick),
+                    )
+                } else {
+                    LedgerBadgeChip(text = chip.text, tone = chip.tone)
+                }
             }
             Spacer(Modifier.width(10.dp))
             Text(
@@ -1257,6 +1272,13 @@ fun FilterSheetDialog(
             }
 
             if (mode == FilterMode.INBOX) {
+                FilterGroupHeader("How far back")
+                FlowRow {
+                    LedgerChip("All time", draft.sinceDays == null, { draft = draft.copy(sinceDays = null) })
+                    listOf(30, 60, 90, 120).forEach { d ->
+                        LedgerChip("Last $d days", draft.sinceDays == d, { draft = draft.copy(sinceDays = d) })
+                    }
+                }
                 FilterGroupHeader("How it was paid")
                 FlowRow {
                     LedgerChip("All", draft.kind == null, { draft = draft.copy(kind = null) })

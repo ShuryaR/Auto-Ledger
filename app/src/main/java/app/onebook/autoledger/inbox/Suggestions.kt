@@ -16,6 +16,8 @@ enum class ChipTone {
 data class ChipView(
     val text: String,
     val tone: ChipTone,
+    /** Set when the chip can apply a remembered answer in one tap. */
+    val quick: app.onebook.autoledger.core.ActionChoice? = null,
 )
 
 data class SuggestionCardText(
@@ -44,8 +46,12 @@ object SuggestionsUi {
     fun chipFor(txn: PendingTxn, suggestions: List<Suggestion>): ChipView {
         if (txn.currency != "INR") return ChipView("Enter the rupee amount", ChipTone.WARN)
         val top = suggestions.firstOrNull() ?: return ChipView("Who is this?", ChipTone.PLAIN)
-        val prefix = if (top.reason == SuggestionReason.RULE) "You did this before" else "Suggested"
-        return ChipView("$prefix: ${briefly(top, txn.direction)}", ChipTone.ACCENT)
+        if (top.reason == SuggestionReason.RULE) {
+            val quick = InboxModelBuilder.quickChoiceOf(top.choice)
+            if (quick != null) return ChipView("Apply: ${briefly(top, txn.direction)}", ChipTone.ACCENT, quick)
+            return ChipView("You did this before: ${briefly(top, txn.direction)}", ChipTone.ACCENT)
+        }
+        return ChipView("Suggested: ${briefly(top, txn.direction)}", ChipTone.ACCENT)
     }
 
     fun usableSuggestions(txn: PendingTxn, suggestions: List<Suggestion>, drawings: Boolean): List<Suggestion> {

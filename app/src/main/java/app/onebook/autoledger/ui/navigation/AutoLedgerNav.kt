@@ -83,7 +83,7 @@ object Routes {
     const val TXN_ACCOUNT = "txn/{id}/account"
     const val TXN_CONFIRM = "txn/{id}/confirm"
     const val TXN_RESULT = "txn/result?offline={offline}&docs={docs}"
-    const val TXN_BULK = "txn/bulk?key={key}"
+    const val TXN_BULK = "txn/bulk?key={key}&since={since}"
     const val RULES = "rules"
     const val DEBUG_RECEIVER = "debug/receiver"
 
@@ -124,7 +124,7 @@ object Routes {
         emptyList()
     }
 
-    fun txnBulk(key: String) = "txn/bulk?key=${Uri.encode(key)}"
+    fun txnBulk(key: String, sinceDays: Int? = null) = "txn/bulk?key=${Uri.encode(key)}&since=${sinceDays ?: -1}"
 }
 
 @Composable
@@ -332,7 +332,7 @@ fun AutoLedgerApp(
                 onSelectReportSection = { selectedReportSection = it },
                 onSignInAgain = { navController.navigate(Routes.login(canGoBack = true)) },
                 onOpenTxn = { txnId -> navController.navigate(Routes.txnDetail(txnId)) },
-                onOpenGroup = { groupKey -> navController.navigate(Routes.txnBulk(groupKey)) },
+                onOpenGroup = { groupKey, since -> navController.navigate(Routes.txnBulk(groupKey, since)) },
                 onEditAccounts = { navController.navigate(Routes.setupAccounts(fromSettings = true)) },
                 onRunSetupAgain = { navController.navigate(Routes.SETUP_COMPANY) },
                 onOpenRules = { navController.navigate(Routes.RULES) },
@@ -465,12 +465,17 @@ fun AutoLedgerApp(
 
         composable(
             route = Routes.TXN_BULK,
-            arguments = listOf(navArgument("key") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("key") { type = NavType.StringType },
+                navArgument("since") { type = NavType.IntType; defaultValue = -1 },
+            ),
         ) { entry ->
             val key = Uri.decode(entry.arguments?.getString("key").orEmpty())
+            val since = entry.arguments?.getInt("since") ?: -1
             TxnBulkScreen(
                 container = container,
                 groupKey = key,
+                sinceDays = since.takeIf { it >= 0 },
                 onBackToInbox = { returnToInboxTab() },
             )
         }

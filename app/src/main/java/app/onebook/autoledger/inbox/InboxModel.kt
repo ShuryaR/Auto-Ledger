@@ -97,6 +97,9 @@ data class GroupCard(
     val count: Int,
     val title: String,
     val answer: String,
+    /** Ready-to-apply answer when the suggestion is complete (account or party known); null means choose manually. */
+    val quickChoice: app.onebook.autoledger.core.ActionChoice? = null,
+    val items: List<PendingTxn> = emptyList(),
 )
 
 data class InboxModel(
@@ -292,6 +295,14 @@ object InboxModelBuilder {
         return if (sum != null) "$head, $sum in total" else head
     }
 
+    /** The suggestion as an answer that needs no further input, or null when something is still missing. */
+    fun quickChoiceOf(s: app.onebook.autoledger.core.PartialSuggestionChoice): app.onebook.autoledger.core.ActionChoice? = when (s.type) {
+        ActionType.EXPENSE -> s.expenseAccount?.let { app.onebook.autoledger.core.ActionChoice.Expense(it, s.party) }
+        ActionType.OTHER_INCOME -> s.incomeAccount?.let { app.onebook.autoledger.core.ActionChoice.OtherIncome(it) }
+        ActionType.SUPPLIER_PAYMENT -> s.party?.let { app.onebook.autoledger.core.ActionChoice.SupplierPayment(it) }
+        else -> null
+    }
+
     fun groupCards(items: List<PendingTxn>, rules: List<Rule>): List<GroupCard> {
         return ClassifyEngine.groupSimilar(items, rules).map { g ->
             val allowed = bulkActions(g.items).mapTo(HashSet()) { it.type }
@@ -302,6 +313,8 @@ object InboxModelBuilder {
                 count = g.items.size,
                 title = groupTitle(g.items),
                 answer = if (s != null) "Suggested: ${answerText(s, first.direction, first.accountType)}" else "Choose what these were",
+                quickChoice = s?.let(::quickChoiceOf),
+                items = g.items,
             )
         }
     }

@@ -34,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.onebook.autoledger.core.TxnState
+import app.onebook.autoledger.inbox.BulkApply
+import app.onebook.autoledger.inbox.Formatters
 import app.onebook.autoledger.home.HomeLogic
 import app.onebook.autoledger.inbox.ChipCache
 import app.onebook.autoledger.inbox.InboxFilter
@@ -61,11 +63,17 @@ import kotlinx.coroutines.launch
 
 private const val PAGE_STEP = 50
 
+/** Search text and filters live for the whole session, so they survive opening a payment and coming back. */
+private object InboxUiMemory {
+    val query = mutableStateOf("")
+    val filters = mutableStateOf(CombinedFilters())
+}
+
 @Composable
 fun InboxScreen(
     container: AppContainer,
     onOpenTxn: (String) -> Unit,
-    onOpenGroup: (String) -> Unit,
+    onOpenGroup: (String, Int?) -> Unit,
     onOpenSettingsAccounts: () -> Unit,
     onOpenActivity: () -> Unit,
 ) {
@@ -75,10 +83,13 @@ fun InboxScreen(
     val flowState by container.flowStore.state.collectAsState()
 
     val chipCache = remember { ChipCache() }
-    var query by remember { mutableStateOf("") }
-    var filters by remember { mutableStateOf(CombinedFilters()) }
+    var query by InboxUiMemory.query
+    var filters by InboxUiMemory.filters
     var showFilterSheet by remember { mutableStateOf(false) }
     var rowLimit by remember { mutableIntStateOf(PAGE_STEP) }
+    var quickBusyKey by remember { mutableStateOf<String?>(null) }
+    var quickNotice by remember { mutableStateOf<String?>(null) }
+    var quickRowId by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var rawInputs by remember { mutableStateOf<InboxInputs?>(null) }
 
@@ -127,6 +138,7 @@ fun InboxScreen(
                         direction = filters.direction,
                         accountLast4 = filters.accountLast4,
                         kind = filters.kind,
+                        sinceDays = filters.sinceDays,
                     ),
                 )
             )
@@ -281,6 +293,13 @@ fun InboxScreen(
             }
         }
 
+        if (quickNotice != null) {
+            item(key = "__quick_notice__") {
+                LedgerBanner(tone = BannerTone.OK, compact = true, message = quickNotice!!)
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+
         if (model.groups.isNotEmpty()) {
             item(key = "__groups_header__") {
                 Text(
@@ -292,7 +311,7 @@ fun InboxScreen(
                 )
             }
             items(model.groups, key = { "grp:${it.key}" }) { grp ->
-                LedgerCard(accentBorder = true, onClick = { onOpenGroup(grp.key) }) {
+                LedgerCard(accentBorder = true, onClick = { onOpenGroup(grp.key, filters.sinceDays) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -314,6 +333,46 @@ fun InboxScreen(
                             )
                         }
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.accent)
+                    }
+                    val quick = grp.quickChoice
+                    if (quick != null) {
+                        Spacer(Modifier.height(10.dp))
+                        LedgerButton(
+                            label = "Apply to ${grp.count}",
+                            loading = quickBusyKey == grp.key,
+                            enabled = quickBusyKey == null,
+                            onClick = {
+                                val erp = container.erp ?: return@LedgerButton
+                                scope.launch {
+                                    quickBusyKey = grp.key
+                                    quickNotice = null
+                                    try {
+                                        val planFn = InboxModelBuilder.planChoice(
+                                            mappings = container.repo.listMappings(),
+                                            company = container.repo.getSetting(AppContainer.COMPANY_KEY).orEmpty(),
+                                            drawingsAccount = container.repo.getSetting(AppContainer.DRAWINGS_KEY).orEmpty(),
+                                            today = Formatters.istToday(System.currentTimeMillis()),
+                                        )
+                                        val res = BulkApply.applyToGroup(
+                                            repo = container.repo,
+                                            erp = erp,
+                                            plan = planFn,
+                                            items = grp.items,
+                                            choice = quick,
+                                            concurrency = 3,
+                                            remember = true,
+                                        )
+                                        container.bumpData()
+                                        container.bumpHome()
+                                        quickNotice = InboxModelBuilder.bulkSummary(res)
+                                    } catch (_: Throwable) {
+                                        quickNotice = "Could not apply these right now."
+                                    } finally {
+                                        quickBusyKey = null
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -366,6 +425,44 @@ fun InboxScreen(
                             row = item.row,
                             chip = model.chipOf(item.row.id),
                             onClick = { onOpenTxn(item.row.id) },
+                            chipBusy = quickRowId == item.row.id,
+                            onChipClick = {
+                                val quick = model.chipOf(item.row.id).quick
+                                val erp = container.erp
+                                if (quick != null && erp != null && quickRowId == null) {
+                                    scope.launch {
+                                        quickRowId = item.row.id
+                                        quickNotice = null
+                                        try {
+                                            val txn = container.repo.getPending(item.row.id)
+                                            if (txn != null) {
+                                                val planFn = InboxModelBuilder.planChoice(
+                                                    mappings = container.repo.listMappings(),
+                                                    company = container.repo.getSetting(AppContainer.COMPANY_KEY).orEmpty(),
+                                                    drawingsAccount = container.repo.getSetting(AppContainer.DRAWINGS_KEY).orEmpty(),
+                                                    today = Formatters.istToday(System.currentTimeMillis()),
+                                                )
+                                                val res = BulkApply.applyToGroup(
+                                                    repo = container.repo,
+                                                    erp = erp,
+                                                    plan = planFn,
+                                                    items = listOf(txn),
+                                                    choice = quick,
+                                                    concurrency = 1,
+                                                    remember = true,
+                                                )
+                                                container.bumpData()
+                                                container.bumpHome()
+                                                quickNotice = InboxModelBuilder.bulkSummary(res)
+                                            }
+                                        } catch (_: Throwable) {
+                                            quickNotice = "Could not apply this right now."
+                                        } finally {
+                                            quickRowId = null
+                                        }
+                                    }
+                                }
+                            },
                         )
                     }
                 }

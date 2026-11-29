@@ -36,6 +36,8 @@ import app.onebook.autoledger.inbox.Describe
 import app.onebook.autoledger.inbox.FlowDraft
 import app.onebook.autoledger.inbox.FlowLogic
 import app.onebook.autoledger.inbox.FlowParty
+import app.onebook.autoledger.inbox.InboxFilter
+import app.onebook.autoledger.inbox.InboxFilters
 import app.onebook.autoledger.inbox.FlowSettings
 import app.onebook.autoledger.inbox.Formatters
 import app.onebook.autoledger.inbox.InboxModelBuilder
@@ -395,6 +397,7 @@ fun TxnResultScreen(
 fun TxnBulkScreen(
     container: AppContainer,
     groupKey: String,
+    sinceDays: Int? = null,
     onBackToInbox: () -> Unit,
 ) {
     val c = LedgerTheme.colors
@@ -421,7 +424,7 @@ fun TxnBulkScreen(
     var result by remember { mutableStateOf<BulkResult?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(groupKey) {
+    LaunchedEffect(groupKey, sinceDays) {
         loading = true
         try {
             val pending = container.repo.listPending(listOf(TxnState.NEW))
@@ -431,7 +434,9 @@ fun TxnBulkScreen(
             val comp = container.repo.getSetting(AppContainer.COMPANY_KEY).orEmpty()
             val draw = container.repo.getSetting(AppContainer.DRAWINGS_KEY).orEmpty()
 
-            val groups = ClassifyEngine.groupSimilar(pending.filter { it.id !in queued }, r)
+            val today = Formatters.istToday(System.currentTimeMillis())
+            val inWindow = InboxFilters.filterPending(pending, InboxFilter(sinceDays = sinceDays), today)
+            val groups = ClassifyEngine.groupSimilar(inWindow.filter { it.id !in queued }, r)
             val grp = groups.firstOrNull { it.key == groupKey }
             items = grp?.items.orEmpty()
             rules = r
